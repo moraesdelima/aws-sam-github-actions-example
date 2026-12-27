@@ -2,56 +2,50 @@
 
 You need this only to deploy from GitHub Actions. Tests and builds work without an AWS account.
 
-## 1. Add GitHub as an identity provider
+## 1. Create the deployment role
 
-In IAM, add an OpenID Connect provider:
+[`infra/github-access.yaml`](../infra/github-access.yaml) creates the GitHub identity provider and one role that only the chosen environment of your repository can use. Run it once per AWS account, ideally with staging and production in separate accounts.
 
-- Provider URL: `https://token.actions.githubusercontent.com`
-- Audience: `sts.amazonaws.com`
+Find the repository part of the token subject. Repositories created after July 15, 2026 include numeric IDs:
 
-## 2. Create one role per environment
+| Repository | `GitHubSubject` |
+|---|---|
+| Created after July 15, 2026 | `repo:OWNER@OWNER_ID/REPOSITORY@REPOSITORY_ID` |
+| Older | `repo:OWNER/REPOSITORY` |
 
-Use separate roles for staging and production, ideally in separate AWS accounts. This trust policy lets only the `staging` environment of your repository use the role:
+`https://api.github.com/repos/OWNER/REPOSITORY` shows both IDs, in `owner.id` and `id`.
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
-      },
-      "Action": "sts:AssumeRoleWithWebIdentity",
-      "Condition": {
-        "StringEquals": {
-          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:OWNER/REPOSITORY:environment:staging"
-        }
-      }
-    }
-  ]
-}
+In AWS CloudShell:
+
+```bash
+aws cloudformation deploy \
+  --stack-name github-access \
+  --template-file infra/github-access.yaml \
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides Stage=staging GitHubSubject=repo:OWNER@OWNER_ID/REPOSITORY@REPOSITORY_ID
+
+aws cloudformation describe-stacks --stack-name github-access \
+  --query "Stacks[0].Outputs[0].OutputValue" --output text
 ```
 
-If AWS rejects the token, compare `sub` with the value your repository sends. GitHub lets you customize it.
+The last command prints the role ARN for the next step.
 
-The role needs permission to manage the services in `template.yaml`, the IAM roles of the functions, CloudFormation, and the S3 bucket that SAM uses for packages. Start narrow and add only what a failed deployment asks for.
+The role reaches only resources named after the stack, with a few exceptions noted in the template. It can also write permissions for the functions' roles, so protect the `main` branch. For a shared account, add a permissions boundary.
 
-## 3. Configure GitHub
+## 2. Configure GitHub
 
 Under **Settings → Environments**, create `staging` and `production`. In each one, add these variables:
 
 | Variable | Example |
 |---|---|
-| `AWS_ROLE_ARN` | `arn:aws:iam::ACCOUNT_ID:role/orders-staging-deploy` |
+| `AWS_ROLE_ARN` | `arn:aws:iam::ACCOUNT_ID:role/github-access-DeployRole-EXAMPLE` |
 | `AWS_REGION` | `us-east-1` |
 
 In `production`, limit deployments to the `main` branch and add a required reviewer.
 
 Then, under **Settings → Secrets and variables → Actions → Variables**, add the repository variable `DEPLOY_ENABLED` with the value `true`.
 
-## 4. Remove everything
+## 3. Remove everything
 
 ```bash
 sam delete --stack-name orders-staging

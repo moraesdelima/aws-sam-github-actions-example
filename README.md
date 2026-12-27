@@ -51,6 +51,7 @@ flowchart LR
 - **No public access.** Callers must sign requests with AWS credentials. The API also limits the request rate.
 - **Minimum permissions.** Each function can do one action on one resource, besides writing its logs.
 - **No stored AWS keys.** GitHub Actions gets short-lived credentials through OpenID Connect.
+- **Check after deployment.** Staging creates a real order, reads it back, and confirms that unsigned requests are refused.
 - **Pinned actions.** Workflows reference exact commits, so a changed tag cannot change the pipeline.
 
 ## Run it locally
