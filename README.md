@@ -6,7 +6,7 @@ A small, complete example of a serverless service and its pipeline: infrastructu
 
 It is a demonstration with made-up data, not code from a client or employer.
 
-**Status:** GitHub Actions tests, validates, and builds every change. The deployment workflows are ready but not connected to an AWS account, so they have not run yet.
+**Status:** every push to `main` is tested, built, and deployed to a staging environment on AWS. After each deployment, the pipeline creates an order, reads it back, and checks that unsigned requests are refused. The production workflow is ready but has not been used, because this example has no production environment.
 
 ## How it works
 
