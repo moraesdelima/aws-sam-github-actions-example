@@ -1,0 +1,10 @@
+{
+  "name": "aws-sam-github-actions-example",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "postinstall": "npm --prefix src ci",
+    "test": "node --test"
+  }
+}

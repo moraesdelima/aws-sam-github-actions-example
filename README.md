@@ -1,0 +1,89 @@
+# Serverless orders API with AWS SAM and GitHub Actions
+
+[![CI](https://github.com/moraesdelima/aws-sam-github-actions-example/actions/workflows/ci.yml/badge.svg)](https://github.com/moraesdelima/aws-sam-github-actions-example/actions/workflows/ci.yml)
+
+A small, complete example of a serverless service and its pipeline: infrastructure as code, tests, automatic deployment to staging, and production releases that a person starts.
+
+It is a demonstration with made-up data, not code from a client or employer.
+
+**Status:** GitHub Actions tests, validates, and builds every change. The deployment workflows are ready but not connected to an AWS account, so they have not run yet.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Client -->|POST /orders| API[API Gateway]
+  API --> Create[Lambda: create order]
+  Create --> Queue[(SQS queue)]
+  Queue --> Process[Lambda: process order]
+  Process --> Table[(DynamoDB)]
+  Queue -.->|after 5 failures| DLQ[(Dead-letter queue)]
+  DLQ -.-> Alarm[CloudWatch alarm]
+  Client -->|GET /orders/id| API
+  API --> Get[Lambda: get order]
+  Get --> Table
+```
+
+`POST /orders` checks the order, puts it in a queue, and answers `202` with an ID. A second function saves it. Until then, `GET /orders/{orderId}` answers `404`.
+
+## Pipeline
+
+```mermaid
+flowchart LR
+  PR[Pull request] --> Check[Test, validate, build]
+  Check --> Merge[Merge to main]
+  Merge --> Staging[Automatic deployment to staging]
+  Staging --> Person{A person starts the release}
+  Person --> Production[Production]
+```
+
+| Workflow | When it runs |
+|---|---|
+| [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to `main` |
+| [`release.yml`](.github/workflows/release.yml) | When a person starts it |
+| [`deploy.yml`](.github/workflows/deploy.yml) | Called by the other two, so both environments use the same steps |
+
+## Design decisions
+
+- **Queue between the API and the database.** If saving fails, the message is retried instead of the customer's order being lost.
+- **Safe retries.** SQS can deliver a message twice. A conditional write keeps the first copy and ignores the second.
+- **Partial failures.** If one message in a batch fails, only that message is retried.
+- **No public access.** Callers must sign requests with AWS credentials. The API also limits the request rate.
+- **Minimum permissions.** Each function can do one action on one resource, besides writing its logs.
+- **No stored AWS keys.** GitHub Actions gets short-lived credentials through OpenID Connect.
+- **Pinned actions.** Workflows reference exact commits, so a changed tag cannot change the pipeline.
+
+## Run it locally
+
+You need Node.js 22 or later. The tests do not call AWS.
+
+```bash
+npm ci
+npm test
+```
+
+To validate and build the template, install the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) and Node.js 24:
+
+```bash
+sam validate --lint --region us-east-1
+sam build
+```
+
+## Deploy it
+
+Follow [docs/aws-setup.md](docs/aws-setup.md) to connect GitHub Actions to your AWS account. AWS may charge for the resources.
+
+After a deployment, use the `ApiUrl` stack output and AWS credentials with `execute-api:Invoke` permission:
+
+```bash
+curl "$API_URL/orders" \
+  --aws-sigv4 "aws:amz:$AWS_REGION:execute-api" \
+  --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" \
+  --header "x-amz-security-token: $AWS_SESSION_TOKEN" \
+  --header "content-type: application/json" \
+  --data '{"customerId":"customer-1","items":[{"sku":"book","quantity":2}]}'
+```
+
+## Before real use
+
+This example leaves out what depends on the business: user sign-in, a notification target for the alarm, and access to orders by customer.
