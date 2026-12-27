@@ -30,7 +30,7 @@ aws cloudformation describe-stacks --stack-name github-access \
 
 The last command prints the role ARN for the next step.
 
-The role reaches only resources named after the stack, with a few exceptions noted in the template. It can also write permissions for the functions' roles, so protect the `main` branch. For a shared account, add a permissions boundary.
+The role reaches only resources named after the stack, with a few exceptions noted in the template. It can also create roles with any permissions, so whoever controls `main` can control the account. Protect that branch, and add a permissions boundary for real use.
 
 ## 2. Configure GitHub
 
@@ -43,14 +43,14 @@ Under **Settings → Environments**, create `staging` and `production`. In each 
 
 Use the region where you created the deployment role. AWS accounts on the new sign-up experience work in a single assigned region.
 
-In `production`, limit deployments to the `main` branch and add a required reviewer.
+In both, limit deployments to the `main` branch. In `production`, also add a required reviewer.
 
 Then, under **Settings → Secrets and variables → Actions → Variables**, add the repository variable `DEPLOY_ENABLED` with the value `true`.
 
-## 3. Remove everything
+## 3. Remove the staging stack
 
 ```bash
 sam delete --stack-name orders-staging
 ```
 
-The DynamoDB table stays, to protect the data. Delete it in the console if you no longer need it.
+The DynamoDB table stays, to protect the data. Delete it in the console if you no longer need it. The `github-access` stack and the SAM package bucket also stay, because other deployments may use them.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: deploy.sh <staging|production> <dry-run|apply>
-# A dry run lists what would change on AWS and changes nothing.
+# A dry run uploads the package and lists what would change, but does not change the stack's resources.
 set -euo pipefail
 
 stage="$1"
@@ -27,9 +27,14 @@ case "$mode" in
 
     echo "## Dry run: $stack_name" | tee -a "$summary"
     if [[ -z "$change_set" ]]; then
+      if ! grep -q "No changes to deploy" <<<"$output"; then
+        echo "Could not find the change set in the SAM output." >&2
+        exit 1
+      fi
       echo "No changes to deploy." | tee -a "$summary"
       exit 0
     fi
+    trap 'aws cloudformation delete-change-set --stack-name "$stack_name" --change-set-name "$change_set"' EXIT
 
     {
       echo "Nothing was changed. An apply would do this:"
@@ -40,7 +45,6 @@ case "$mode" in
         jq --raw-output '.Changes[].ResourceChange
           | "| \(.Action) | \(.LogicalResourceId) | \(.ResourceType) | \(.Replacement // "-") |"'
     } | tee -a "$summary"
-    aws cloudformation delete-change-set --stack-name "$stack_name" --change-set-name "$change_set"
     ;;
   *)
     echo "Unknown mode: $mode" >&2
