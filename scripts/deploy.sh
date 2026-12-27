@@ -6,7 +6,7 @@ set -euo pipefail
 stage="$1"
 mode="$2"
 stack_name="orders-$stage"
-summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
 args=(
   --stack-name "$stack_name"
@@ -25,9 +25,9 @@ case "$mode" in
     output=$(sam deploy "${args[@]}" --no-execute-changeset | tee /dev/stderr)
     change_set=$(sed -nE 's|.*:changeSet/([^/]+)/.*|\1|p' <<<"$output" | head -n 1)
 
-    echo "## Dry run: $stack_name" >>"$summary"
+    echo "## Dry run: $stack_name" | tee -a "$summary"
     if [[ -z "$change_set" ]]; then
-      echo "No changes to deploy." >>"$summary"
+      echo "No changes to deploy." | tee -a "$summary"
       exit 0
     fi
 
@@ -39,7 +39,7 @@ case "$mode" in
       aws cloudformation describe-change-set --stack-name "$stack_name" --change-set-name "$change_set" --output json |
         jq --raw-output '.Changes[].ResourceChange
           | "| \(.Action) | \(.LogicalResourceId) | \(.ResourceType) | \(.Replacement // "-") |"'
-    } >>"$summary"
+    } | tee -a "$summary"
     aws cloudformation delete-change-set --stack-name "$stack_name" --change-set-name "$change_set"
     ;;
   *)
