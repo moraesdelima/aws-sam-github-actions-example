@@ -46,7 +46,7 @@ flowchart LR
 
 ### Dry run before a release
 
-The release starts as a dry run by default. It asks CloudFormation for the exact changes, lists them in the workflow summary, and discards them. Look for resources marked as replaced before you run it again with `apply`.
+The release starts as a dry run by default. It asks CloudFormation what would change, lists it in the workflow summary, and discards the change set. The list can include a resource that only refers to a changed one and stays the same in the end. Look for resources marked as replaced before you run it again with `apply`.
 
 To try it, open **Actions → Release → Run workflow**.
 
