@@ -39,7 +39,9 @@ Under **Settings → Environments**, create `staging` and `production`. In each 
 | Variable | Example |
 |---|---|
 | `AWS_ROLE_ARN` | `arn:aws:iam::ACCOUNT_ID:role/github-access-DeployRole-EXAMPLE` |
-| `AWS_REGION` | `us-east-1` |
+| `AWS_REGION` | `us-east-2` |
+
+Use the region where you created the deployment role. AWS accounts on the new sign-up experience work in a single assigned region.
 
 In `production`, limit deployments to the `main` branch and add a required reviewer.
 
