@@ -1,18 +1,30 @@
-name: Release to production
+name: Release
 
 # A person starts this workflow. Nothing reaches production automatically.
 on:
   workflow_dispatch:
+    inputs:
+      stage:
+        description: Environment
+        type: choice
+        options: [staging, production]
+        default: staging
+      mode:
+        description: A dry run shows the changes without applying them
+        type: choice
+        options: [dry-run, apply]
+        default: dry-run
 
 permissions:
   contents: read
 
 jobs:
-  deploy-production:
+  release:
     if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/deploy.yml
     with:
-      stage: production
+      stage: ${{ inputs.stage }}
+      mode: ${{ inputs.mode }}

@@ -7,6 +7,10 @@ on:
       stage:
         type: string
         required: true
+      mode:
+        description: dry-run or apply
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -22,6 +26,7 @@ jobs:
       cancel-in-progress: false
     env:
       STAGE: ${{ inputs.stage }}
+      MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -38,15 +43,8 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Deploy the stack
-        run: >
-          sam deploy
-          --stack-name "orders-$STAGE"
-          --parameter-overrides "Stage=$STAGE"
-          --capabilities CAPABILITY_IAM
-          --resolve-s3
-          --no-confirm-changeset
-          --no-fail-on-empty-changeset
+      - name: Deploy the stack, or preview the changes
+        run: ./scripts/deploy.sh "$STAGE" "$MODE"
       - name: Create and read a test order
-        if: inputs.stage == 'staging'
+        if: inputs.stage == 'staging' && inputs.mode == 'apply'
         run: ./scripts/smoke-test.sh "orders-$STAGE"

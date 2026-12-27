@@ -33,15 +33,22 @@ flowchart LR
   PR[Pull request] --> Check[Test, validate, build]
   Check --> Merge[Merge to main]
   Merge --> Staging[Automatic deployment to staging]
-  Staging --> Person{A person starts the release}
+  Staging --> DryRun[Dry run: list the changes]
+  DryRun --> Person{A person applies}
   Person --> Production[Production]
 ```
 
 | Workflow | When it runs |
 |---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to `main` |
-| [`release.yml`](.github/workflows/release.yml) | When a person starts it |
+| [`release.yml`](.github/workflows/release.yml) | When a person starts it, as a dry run or an apply |
 | [`deploy.yml`](.github/workflows/deploy.yml) | Called by the other two, so both environments use the same steps |
+
+### Dry run before a release
+
+The release starts as a dry run by default. It asks CloudFormation for the exact changes, lists them in the workflow summary, and discards them. Look for resources marked as replaced before you run it again with `apply`.
+
+To try it, open **Actions → Release → Run workflow**.
 
 ## Design decisions
 
