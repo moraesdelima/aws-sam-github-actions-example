@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Creates an order in a deployed stack and waits until it can be read back.
+# Usage: smoke-test.sh <stack> [--no-order]
+# Checks that unsigned requests are refused, then creates an order and waits until it can be read back.
+# With --no-order, it stops after the first check and leaves no test data.
 set -euo pipefail
 
 stack_name="$1"
@@ -16,6 +18,7 @@ signed_curl() {
 status=$(curl --silent --max-time 15 --output /dev/null --write-out '%{http_code}' "$api_url/orders/any")
 [[ "$status" == 403 ]] || { echo "Expected 403 without a signature, got $status"; exit 1; }
 echo "Request without a signature was refused"
+[[ "${2:-}" == --no-order ]] && exit 0
 
 order_id=$(signed_curl --fail-with-body "$api_url/orders" --header 'content-type: application/json' \
   --data '{"customerId":"smoke-test","items":[{"sku":"book","quantity":1}]}' | jq --exit-status --raw-output .orderId)

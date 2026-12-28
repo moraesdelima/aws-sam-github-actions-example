@@ -10,6 +10,9 @@ Parameters:
     AllowedValues: [staging, production]
     Default: staging
 
+Conditions:
+  IsProduction: !Equals [!Ref Stage, production]
+
 Resources:
   # An AWS account can have only one provider for this URL.
   GitHubProvider:
@@ -64,6 +67,7 @@ Resources:
                   - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/orders-${Stage}-*
                   - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:orders-${Stage}-*
                   - !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:orders-${Stage}-*
+              # The API ID is created by the deployment, so this covers every HTTP API in the region.
               - Sid: Api
                 Effect: Allow
                 Action: apigateway:*
@@ -71,6 +75,7 @@ Resources:
                   - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis
                   - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/*
                   - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/tags/*
+              # For the same reason, this covers the orders routes of any API in the region.
               - Sid: SmokeTest
                 Effect: Allow
                 Action: execute-api:Invoke
@@ -125,7 +130,55 @@ Resources:
                   StringEquals:
                     iam:PassedToService: lambda.amazonaws.com
 
+  # Used by the dry run, before approval. It can prepare a change set, but not execute it.
+  PlanRole:
+    Type: AWS::IAM::Role
+    Condition: IsProduction
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !Ref GitHubProvider
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub '${GitHubSubject}:environment:production-plan'
+      Policies:
+        - PolicyName: plan-orders-release
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: PrepareChangeSet
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStacks
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/orders-production/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+              - Sid: PackageStack
+                Effect: Allow
+                Action: cloudformation:*
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aws-sam-cli-managed-default/*
+              - Sid: Packages
+                Effect: Allow
+                Action: s3:*
+                Resource: !Sub arn:${AWS::Partition}:s3:::aws-sam-cli-managed-default-*
+              - Sid: ReadTemplateSummary
+                Effect: Allow
+                Action: cloudformation:GetTemplateSummary
+                Resource: '*'
+
 Outputs:
   DeployRoleArn:
-    Description: Value for the AWS_ROLE_ARN variable in GitHub
+    Description: AWS_ROLE_ARN for the staging or production environment in GitHub
     Value: !GetAtt DeployRole.Arn
+  PlanRoleArn:
+    Condition: IsProduction
+    Description: AWS_ROLE_ARN for the production-plan environment in GitHub
+    Value: !GetAtt PlanRole.Arn

@@ -6,7 +6,7 @@ A small, complete example of a serverless service and its pipeline: infrastructu
 
 It is a demonstration with made-up data, not code from a client or employer.
 
-**Status:** every push to `main` is tested, built, and deployed to a staging environment on AWS. After each staging deployment, the pipeline creates an order, reads it back, and checks that unsigned requests are refused. The production workflow is ready but has not been used, because this example has no production environment.
+**Status:** every push to `main` is tested, built, and deployed to a staging environment on AWS. After each staging deployment, the pipeline creates an order, reads it back, and checks that unsigned requests are refused. The production release is ready but has not run yet.
 
 ## How it works
 
@@ -33,24 +33,30 @@ flowchart LR
   PR[Pull request] --> Check[Test, validate, build]
   Check --> Merge[Merge to main]
   Merge --> Staging[Automatic deployment to staging]
-  Staging --> DryRun[Dry run: list the changes]
-  DryRun --> Person{A person applies}
+  Staging --> DryRun[Release: version check and dry run]
+  DryRun --> Person{A person approves}
   Person --> Production[Production]
+  Production --> Tag[Version tag]
 ```
 
 | Workflow | When it runs |
 |---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to `main` |
-| [`release.yml`](.github/workflows/release.yml) | When a person starts it, as a dry run or an apply |
-| [`deploy.yml`](.github/workflows/deploy.yml) | Called by the other two, so both environments use the same steps |
+| [`release.yml`](.github/workflows/release.yml) | When a person starts it |
+| [`build.yml`](.github/workflows/build.yml) | Called by the other two, so both build the same way |
 
-### Dry run before a release
+### Releasing a version
 
-The release starts as a dry run by default. It asks CloudFormation what would change, lists it in the workflow summary, and discards the change set. The list can include a resource that only refers to a changed one and stays the same in the end. If **Replaced** is `True` or `Conditional`, check that resource before you run it again with `apply`.
+1. Raise the version in a pull request: `npm --prefix src version minor --no-git-tag-version`.
+2. After staging passes, open **Actions → Release → Run workflow**.
+3. Read the dry run in the run summary. If **Replaced** is `True` or `Conditional`, check that resource first.
+4. Approve the production job, or reject it to change nothing.
 
-If the stack does not exist yet, the first dry run leaves an empty stack in review. The next `apply` uses it.
+The release stops if the version is not newer than the last tag, or if staging did not pass for that commit. After approval, it applies the change set from the dry run instead of calculating a new one. CloudFormation refuses that change set if the stack changed while the release was waiting.
 
-To try it, open **Actions → Release → Run workflow**.
+If a release fails, start a new **Release** run instead of re-running the failed job, because the change set may already be used. If the first creation of the stack fails, delete `orders-production` before you try again. If the check says that CI has not passed, wait for it, or release from a commit where it ran: `[skip ci]` in a commit message skips it.
+
+The list can include a resource that only refers to a changed one and stays the same in the end. If the stack does not exist yet, the first dry run leaves an empty stack in review.
 
 ## Design decisions
 
@@ -60,6 +66,8 @@ To try it, open **Actions → Release → Run workflow**.
 - **No public access.** Callers must sign requests with AWS credentials. The API also limits the request rate.
 - **Minimum permissions.** Each function's own policy allows one action on one resource. Reading the queue and writing logs use AWS managed policies.
 - **No stored AWS keys.** GitHub Actions gets short-lived credentials through OpenID Connect.
+- **Separate roles before and after approval.** The dry run uses a role that can prepare a change set but not apply it.
+- **Build without AWS access.** Tests and dependencies run in a job that cannot request AWS credentials.
 - **Check after deployment.** Staging creates a real order, reads it back, and confirms that unsigned requests are refused.
 - **Pinned actions.** Workflows reference exact commits, so a changed tag cannot change the pipeline.
 

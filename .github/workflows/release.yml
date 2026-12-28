@@ -1,30 +1,110 @@
 name: Release
 
-# A person starts this workflow. Nothing reaches production automatically.
+# A person starts this workflow, reads the dry run, and approves the production job.
 on:
   workflow_dispatch:
-    inputs:
-      stage:
-        description: Environment
-        type: choice
-        options: [staging, production]
-        default: staging
-      mode:
-        description: A dry run shows the changes without applying them
-        type: choice
-        options: [dry-run, apply]
-        default: dry-run
 
 permissions:
   contents: read
 
+concurrency: release
+
 jobs:
-  release:
+  check:
     if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Check that the version is new
+        id: version
+        run: |
+          latest_tag=$(git tag --list 'v*' --sort=-version:refname | sed -n 1p)
+          version=$(node scripts/check-version.js "$latest_tag")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Check that staging passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)
+          [[ "$runs" -gt 0 ]] || { echo "CI has not passed for $GITHUB_SHA"; exit 1; }
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+
+  # This role can prepare changes in production, but cannot apply them.
+  dry-run:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-plan
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/deploy.yml
-    with:
-      stage: ${{ inputs.stage }}
-      mode: ${{ inputs.mode }}
+    outputs:
+      change-set: ${{ steps.plan.outputs.change-set }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: package
+          path: .aws-sam/build
+      - uses: aws-actions/setup-sam@341eee193f458fa5aae5d52c94b0c5cf3a1c5a52 # v3
+        with:
+          use-installer: true
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: List the changes
+        id: plan
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: ./scripts/plan-release.sh orders-production "$VERSION"
+
+  # The production environment waits for a person's approval.
+  deploy:
+    needs: dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Apply the approved changes
+        if: needs.dry-run.outputs.change-set != ''
+        env:
+          CHANGE_SET: ${{ needs.dry-run.outputs.change-set }}
+        run: ./scripts/apply-release.sh orders-production "$CHANGE_SET"
+      - name: Check that unsigned requests are refused
+        run: ./scripts/smoke-test.sh orders-production --no-order
+
+  tag:
+    needs: [check, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
