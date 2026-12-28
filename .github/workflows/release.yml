@@ -80,9 +80,18 @@ jobs:
     timeout-minutes: 30
     environment: production
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
+      # Without a required reviewer in the environment, GitHub starts this job right away.
+      - name: Check that a person approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          approvals=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+            --jq '[.[] | select(.state == "approved" and any(.environments[]; .name == "production"))] | length')
+          [[ "$approvals" -gt 0 ]] || { echo "Nobody approved this release. Add a required reviewer to the production environment."; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
         with:

@@ -6,7 +6,7 @@ A small, complete example of a serverless service and its pipeline: infrastructu
 
 It is a demonstration with made-up data, not code from a client or employer.
 
-**Status:** every push to `main` is tested, built, and deployed to a staging environment on AWS. After each staging deployment, the pipeline creates an order, reads it back, and checks that unsigned requests are refused. The production release is ready but has not run yet.
+**Status:** every push to `main` is tested, built, and deployed to a staging environment on AWS. After each staging deployment, the pipeline creates an order, reads it back, and checks that unsigned requests are refused. Version 1.0.0 was the first production release.
 
 ## How it works
 
@@ -52,7 +52,7 @@ flowchart LR
 3. Read the dry run in the run summary. If **Replaced** is `True` or `Conditional`, check that resource first.
 4. Approve the production job, or reject it to change nothing.
 
-The release stops if the version is not newer than the last tag, or if staging did not pass for that commit. After approval, it applies the change set from the dry run instead of calculating a new one. CloudFormation refuses that change set if the stack changed while the release was waiting.
+The release stops if the version is not newer than the last tag, or if staging did not pass for that commit. It also stops before production if GitHub has no record of an approval, for example because the environment has no required reviewer. After approval, it applies the change set from the dry run instead of calculating a new one. CloudFormation refuses that change set if the stack changed while the release was waiting.
 
 If a release fails, start a new **Release** run instead of re-running the failed job, because the change set may already be used. If the first creation of the stack fails, delete `orders-production` before you try again. If the check says that CI has not passed, wait for it, or release from a commit where it ran: `[skip ci]` in a commit message skips it.
 

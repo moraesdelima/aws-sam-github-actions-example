@@ -46,7 +46,7 @@ Under **Settings → Environments**, create three environments. Limit all of the
 
 Add `AWS_ROLE_ARN` and `AWS_REGION` as variables in each environment. Use the region where you created the roles. AWS accounts on the new sign-up experience work in a single assigned region.
 
-If you are the only maintainer, leave **Prevent self-review** off, or nobody can approve the release.
+After saving the reviewer, reload the page and check that the name is still there. If you are the only maintainer, leave **Prevent self-review** off, or nobody can approve the release.
 
 Then, under **Settings → Secrets and variables → Actions → Variables**, add the repository variable `DEPLOY_ENABLED` with the value `true`.
 
